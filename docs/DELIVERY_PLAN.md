@@ -16,3 +16,11 @@ PRs too. Three days are not a PR quota. Preserve the original Academy archive.
 Move to the next queued project after the third work day. Record any unfinished
 scope and access limits. Do not add minor polish PRs to fill slots. Live cloud
 deployment is a separate validation layer requiring configured services.
+
+## Same-date continuation
+
+After the first work day, an explicit request to continue advanced the agent
+segment on the same calendar date. This does not consume a second work day.
+The project still receives two later work dates. Use those dates for actual
+retrieval/runtime integration, remaining fixes and delivery verification, based
+on the code and results already merged. Do not repeat completed agent work.

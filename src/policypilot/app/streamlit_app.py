@@ -20,8 +20,7 @@ from policypilot.ingestion.pipeline import get_vector_store
 st.set_page_config(page_title="PolicyPilot", page_icon="📄")
 st.title("📄 PolicyPilot")
 st.caption(
-    "Governed Q&A over SEC 10-K filings ,  every answer cites the filing it came from, "
-    "or refuses if it can't."
+    "Q&A over SEC 10-K filings with numbered sources. Verify claims against the cited text."
 )
 
 
@@ -39,7 +38,7 @@ llm, store, settings = _load_backend()
 
 with st.sidebar:
     st.subheader("Corpus")
-    st.write(f"Tickers ingested: {', '.join(DEFAULT_TICKERS)}")
+    st.write(f"Supported tickers: {', '.join(DEFAULT_TICKERS)}")
     st.caption("Run `uv run python -m policypilot.ingestion.pipeline` to (re)ingest.")
     st.subheader("Backend")
     st.write(f"PP_ENV = `{settings.env}`")
@@ -86,7 +85,7 @@ if question := st.chat_input("Ask a question about the ingested filings..."):
         results = result.get("results") if grounded else None
         st.markdown(answer)
         if not grounded:
-            st.caption("⚠️ No grounded citation found ,  refused rather than guessing.")
+            st.caption("⚠️ The answer did not pass the source checks. Try rephrasing.")
         _render_sources(results)
     st.session_state.history.append(
         {"role": "assistant", "content": answer, "sources": results}
