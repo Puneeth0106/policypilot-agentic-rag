@@ -1,25 +1,22 @@
 """LangGraph agent: plan -> retrieve -> answer -> verify.
 
-Genuinely agentic rather than a bare RAG chain: the plan step decides what to search for
-and whether a structured metadata lookup applies, and the verify step is a hard gate ,
-an answer without a citation back to a retrieved chunk is replaced with a refusal instead
-of being returned to the user.
+The plan selects a query and optional ticker scope. Verification checks citation
+syntax and source ranges. These checks do not prove factual support or relevance.
 """
 
 from __future__ import annotations
 
 import json
-import re
 from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
 
+from policypilot.agent.citations import CITATION_RE as CITATION_RE
+from policypilot.agent.citations import has_valid_citations
 from policypilot.agent.llm import LLMClient
 from policypilot.agent.tools import filing_metadata, format_context, retrieve
 from policypilot.config import DEFAULT_TICKERS
 from policypilot.retrieval.base import SearchResult, VectorStore
-
-CITATION_RE = re.compile(r"\[\d+\]")
 
 PLAN_SYSTEM_PROMPT = (
     "You turn a user's question about SEC 10-K filings into a short search query "
@@ -38,6 +35,8 @@ ANSWER_SYSTEM_PROMPT = (
     "citation requirement: every sentence containing a factual claim MUST end with a "
     "bracketed citation number like [1] or [2] matching the context item it came from ,  "
     "no other citation style (no footnotes, no parentheses, no 'Source:' lines). "
+    "Use plain sentences or one-level bullets, with citations before the final punctuation. "
+    "Do not add uncited headings, introductions or source lists. "
     "Example: 'The filing discloses reliance on a limited number of suppliers [1].' "
     "If the context does not contain enough information to answer, say so plainly instead "
     "of guessing ,  never answer from general knowledge.\n\nContext:\n{context}"
@@ -53,6 +52,7 @@ class AgentState(TypedDict, total=False):
     question: str
     search_query: str
     ticker_hint: str | None
+    plan_valid: bool
     results: list[SearchResult]
     metadata: dict | None
     draft_answer: str
@@ -68,15 +68,23 @@ def build_graph(llm: LLMClient, store: VectorStore):
         ).strip()
         try:
             parsed = json.loads(reply)
-            query = str(parsed.get("search_query") or "").strip()
-            ticker = parsed.get("ticker")
-            ticker = str(ticker).strip().upper() if ticker else None
-        except (json.JSONDecodeError, AttributeError):
-            query, ticker = reply, None
-        ticker_hint = ticker if ticker in DEFAULT_TICKERS else None
-        return {"search_query": query or state["question"], "ticker_hint": ticker_hint}
+            if not isinstance(parsed, dict):
+                raise ValueError("Plan must be an object")
+            query = parsed.get("search_query")
+            if not isinstance(query, str) or not query.strip() or "ticker" not in parsed:
+                raise ValueError("Plan requires a query and explicit ticker scope")
+            ticker = parsed["ticker"]
+            if ticker is not None:
+                if not isinstance(ticker, str) or ticker.strip().upper() not in DEFAULT_TICKERS:
+                    raise ValueError("Unknown ticker scope")
+                ticker = ticker.strip().upper()
+        except ValueError:
+            return {"search_query": "", "ticker_hint": None, "plan_valid": False}
+        return {"search_query": query.strip(), "ticker_hint": ticker, "plan_valid": True}
 
     def retrieve_node(state: AgentState) -> AgentState:
+        if not state["plan_valid"]:
+            return {"results": [], "metadata": None}
         ticker_hint = state.get("ticker_hint")
         results = retrieve(store, state["search_query"], k=5, ticker=ticker_hint)
         metadata = filing_metadata(ticker_hint) if ticker_hint else None
@@ -94,7 +102,7 @@ def build_graph(llm: LLMClient, store: VectorStore):
 
     def verify_node(state: AgentState) -> AgentState:
         draft = state["draft_answer"]
-        grounded = bool(state.get("results")) and bool(CITATION_RE.search(draft))
+        grounded = has_valid_citations(draft, len(state.get("results", [])))
         final = draft if grounded else REFUSAL_MESSAGE
         return {"final_answer": final, "grounded": grounded}
 
@@ -114,5 +122,7 @@ def build_graph(llm: LLMClient, store: VectorStore):
 
 
 def ask(llm: LLMClient, store: VectorStore, question: str) -> AgentState:
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("question must be a nonempty string")
     app = build_graph(llm, store)
-    return app.invoke({"question": question})
+    return app.invoke({"question": question.strip()})

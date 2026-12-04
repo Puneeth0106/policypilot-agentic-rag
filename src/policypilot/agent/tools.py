@@ -12,7 +12,15 @@ from policypilot.retrieval.base import SearchResult, VectorStore
 def retrieve(
     store: VectorStore, query: str, k: int = 5, ticker: str | None = None
 ) -> list[SearchResult]:
-    return store.search(query, k=k, ticker=ticker)
+    results = store.search(query, k=k, ticker=ticker)
+    # Keep citation context scoped even if a backend ignores its filter argument.
+    return [
+        result
+        for result in results
+        if isinstance(result.text, str)
+        and result.text.strip()
+        and (ticker is None or (result.metadata or {}).get("ticker") == ticker)
+    ][:k]
 
 
 def filing_metadata(ticker: str) -> dict | None:
@@ -23,7 +31,7 @@ def format_context(results: list[SearchResult]) -> str:
     """Render retrieved chunks as a numbered, citable context block."""
     blocks = []
     for i, r in enumerate(results, start=1):
-        m = r.metadata
+        m = r.metadata or {}
         blocks.append(
             f"[{i}] {m.get('company')} 10-K (filed {m.get('filing_date')}, "
             f"accession {m.get('accession_number')}):\n{r.text}"

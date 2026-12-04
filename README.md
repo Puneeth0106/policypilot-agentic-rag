@@ -19,6 +19,12 @@ The first segment makes ingestion completion truthful and adds offline checks:
 - Chunk windows reject invalid sizes and overlaps instead of looping forever.
 - Default CI runs without provider credentials or embedding-model downloads.
 
+The agent also rejects malformed plans instead of silently broadening retrieval.
+Scoped context excludes mismatched or missing ticker metadata, even when a backend
+ignores its filter. Answers must use existing source numbers and cite each sentence
+or bullet. A valid citation is a format/range check, not proof that a source supports
+a claim. See [agent checks and limits](docs/AGENT_CHECKS.md).
+
 ## Offline checks
 
 Use Python 3.11 or 3.12:
@@ -26,15 +32,17 @@ Use Python 3.11 or 3.12:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install pytest requests beautifulsoup4 python-dotenv ruff build
-python -m pytest tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py -q
-ruff check src/policypilot/ingestion tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py
+python -m pip install pytest requests beautifulsoup4 python-dotenv 'langgraph>=0.2.60' ruff build
+python -m pytest tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py -q
+ruff check src/policypilot/ingestion src/policypilot/agent src/policypilot/eval/agent_eval.py tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py
 python -m build --wheel
 ```
 
-These tests exercise the real ingestion and manifest code with fake SEC and
-vector clients. They do not call providers. Full agent and embedding tests from
-the source project remain separate from this first segment's validation.
+These tests exercise the real ingestion, manifest and compiled LangGraph with
+controlled SEC, model and vector clients. They do not call providers or download
+an embedding model. The supplied real-Chroma retrieval tests remain a separate
+validation layer. Evaluation adapter tests use controlled tracing modules, not
+the real MLflow SDK or hosted judges.
 
 ## Running the supplied application
 
