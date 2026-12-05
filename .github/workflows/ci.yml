@@ -23,15 +23,15 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install offline test tools
-        run: python -m pip install pytest requests beautifulsoup4 python-dotenv "langgraph>=0.2.60" ruff build
+        run: python -m pip install pytest requests beautifulsoup4 python-dotenv "langgraph>=0.2.60" ruff build "chromadb>=0.5.20"
       - name: Check ingestion, agent and regression code
         run: >-
-          ruff check src/policypilot/ingestion src/policypilot/agent src/policypilot/eval/agent_eval.py
+          ruff check src/policypilot/ingestion src/policypilot/agent src/policypilot/eval/agent_eval.py src/policypilot/retrieval/local_chroma.py
           tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py
-          tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py
-      - name: Run offline ingestion and real graph regressions
+          tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py
+      - name: Run offline ingestion, graph and real Chroma regressions
         run: >-
           python -m pytest tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py
-          tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py -q
+          tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py -q
       - name: Build distributable wheel
         run: python -m build --wheel
