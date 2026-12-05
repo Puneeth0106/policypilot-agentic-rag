@@ -32,17 +32,29 @@ Use Python 3.11 or 3.12:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install pytest requests beautifulsoup4 python-dotenv 'langgraph>=0.2.60' ruff build
-python -m pytest tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py -q
-ruff check src/policypilot/ingestion src/policypilot/agent src/policypilot/eval/agent_eval.py tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py
+python -m pip install pytest requests beautifulsoup4 python-dotenv 'langgraph>=0.2.60' ruff build 'chromadb>=0.5.20'
+python -m pytest tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py -q
+ruff check src/policypilot/ingestion src/policypilot/agent src/policypilot/eval/agent_eval.py src/policypilot/retrieval/local_chroma.py tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py
 python -m build --wheel
 ```
 
 These tests exercise the real ingestion, manifest and compiled LangGraph with
 controlled SEC, model and vector clients. They do not call providers or download
-an embedding model. The supplied real-Chroma retrieval tests remain a separate
-validation layer. Evaluation adapter tests use controlled tracing modules, not
-the real MLflow SDK or hosted judges.
+an embedding model. The local-store tests use real on-disk Chroma with small
+deterministic vectors, including a fresh-process restart and ingestion retry.
+The supplied semantic retrieval tests in `tests/test_retrieval.py` still require
+the real sentence-transformers model and remain a separate validation layer.
+Evaluation adapter tests use controlled tracing modules, not the real MLflow SDK
+or hosted judges.
+
+## Local retrieval reliability
+
+Local ingestion splits embeddings and writes into batches of at most 256 chunks,
+within Chroma's reported request limit. This prevents long filings from exceeding
+the provider batch limit and bounds each embedding call. Upserts reject mismatched
+list lengths and duplicate IDs before embedding. Empty stores return no results
+without embedding; searches reject blank queries and invalid result counts.
+See [retrieval verification and limits](docs/RETRIEVAL_CHECKS.md).
 
 ## Running the supplied application
 
