@@ -24,3 +24,10 @@ segment on the same calendar date. This does not consume a second work day.
 The project still receives two later work dates. Use those dates for actual
 retrieval/runtime integration, remaining fixes and delivery verification, based
 on the code and results already merged. Do not repeat completed agent work.
+
+## Final delivery
+
+The third work date delivers manifest-based Databricks response decoding, request
+validation, controlled adapter/graph regressions, an installed-wheel runtime smoke,
+Node 24 CI actions and the existing architecture diagram. See
+[delivery handoff](DELIVERY_HANDOFF.md) for validation boundaries and remaining work.

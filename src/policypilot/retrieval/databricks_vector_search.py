@@ -15,6 +15,7 @@ protocol for any code that calls it generically.
 
 from __future__ import annotations
 
+import math
 import os
 
 from policypilot.config import EMBEDDING_MODEL
@@ -52,25 +53,55 @@ class DatabricksVectorSearchStore:
         )
 
     def search(self, query: str, k: int = 5, ticker: str | None = None) -> list[SearchResult]:
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError("query must be a nonempty string")
+        if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+            raise ValueError("k must be a positive integer")
         query_vector = self._embedder.encode([query], show_progress_bar=False)[0].tolist()
         search_kwargs = {"query_vector": query_vector, "columns": RESULT_COLUMNS, "num_results": k}
         if ticker:
             search_kwargs["filters"] = {"ticker": ticker}
         raw = self._index.similarity_search(**search_kwargs)
-        rows = raw.get("result", {}).get("data_array", [])
+        return _parse_response(raw)
+
+
+def _parse_response(raw: dict) -> list[SearchResult]:
+    """Bind values to the provider's manifest, never a guessed column order.
+
+    Reject incomplete responses and malformed rows as a whole. Treating them as
+    an empty corpus or returning a partial list would hide a backend failure.
+    Do not include raw provider data in validation errors.
+    """
+    try:
+        names = [column["name"] for column in raw["manifest"]["columns"]]
+        required = {*RESULT_COLUMNS, "score"}
+        if len(names) != len(set(names)) or not required.issubset(names):
+            raise ValueError
+        rows = raw["result"]["data_array"]
+        if not isinstance(rows, list):
+            raise ValueError
         results = []
         for row in rows:
-            _chunk_id, text, ticker, company, filing_date, accession_number, score = row
+            if not isinstance(row, (list, tuple)) or len(row) != len(names):
+                raise ValueError
+            record = dict(zip(names, row, strict=True))
+            if any(
+                not isinstance(record[name], str) or not record[name].strip()
+                for name in RESULT_COLUMNS
+            ):
+                raise ValueError
+            if isinstance(record["score"], bool):
+                raise ValueError
+            score = float(record["score"])
+            if not math.isfinite(score):
+                raise ValueError
             results.append(
                 SearchResult(
-                    text=text,
-                    score=float(score),
-                    metadata={
-                        "ticker": ticker,
-                        "company": company,
-                        "filing_date": filing_date,
-                        "accession_number": accession_number,
-                    },
+                    text=record["text"],
+                    score=score,
+                    metadata={name: record[name] for name in RESULT_COLUMNS[2:]},
                 )
             )
         return results
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise ValueError("Invalid Vector Search response") from None
