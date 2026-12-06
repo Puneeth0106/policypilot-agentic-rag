@@ -5,6 +5,14 @@ workflow. It fetches SEC 10-K filings, splits them into citation-friendly chunks
 and supports local Chroma or Databricks Vector Search storage. The supplied
 application uses LangGraph and exposes a Streamlit interface.
 
+## Architecture
+
+![PolicyPilot ingestion and question-answering architecture](docs/images/architecture.png)
+
+The diagram shows the implemented local flow and configured Databricks alternatives.
+The separate Databricks seed notebook supplies its index; the generic ingestion
+pipeline cannot write to the Databricks vector backend. Citation checks are structural.
+
 ## Current delivery
 
 The first segment makes ingestion completion truthful and adds offline checks:
@@ -33,9 +41,10 @@ Use Python 3.11 or 3.12:
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install pytest requests beautifulsoup4 python-dotenv 'langgraph>=0.2.60' ruff build 'chromadb>=0.5.20'
-python -m pytest tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py -q
-ruff check src/policypilot/ingestion src/policypilot/agent src/policypilot/eval/agent_eval.py src/policypilot/retrieval/local_chroma.py tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py
+python -m pytest tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py tests/test_databricks_store.py -q
+ruff check src/policypilot/ingestion src/policypilot/agent src/policypilot/eval/agent_eval.py src/policypilot/retrieval/local_chroma.py src/policypilot/retrieval/databricks_vector_search.py scripts/smoke_wheel.py tests/test_chunker.py tests/test_ingestion.py tests/test_manifest.py tests/test_agent_graph.py tests/test_agent_tools.py tests/test_eval_adapter.py tests/test_local_store.py tests/test_databricks_store.py
 python -m build --wheel
+python scripts/smoke_wheel.py dist/*.whl
 ```
 
 These tests exercise the real ingestion, manifest and compiled LangGraph with
@@ -55,6 +64,17 @@ the provider batch limit and bounds each embedding call. Upserts reject mismatch
 list lengths and duplicate IDs before embedding. Empty stores return no results
 without embedding; searches reject blank queries and invalid result counts.
 See [retrieval verification and limits](docs/RETRIEVAL_CHECKS.md).
+
+## Databricks adapter and packaged runtime
+
+Databricks responses are decoded by manifest column names. Missing fields,
+malformed rows, empty source metadata and nonfinite scores raise an error instead
+of becoming empty or misattributed evidence. Request validation runs before
+embedding or provider calls. Controlled-response tests cover the adapter through
+the real graph; they do not establish live SDK or workspace compatibility.
+The installed-wheel smoke uses real persistent Chroma and a compiled graph from
+outside the checkout, with deterministic embeddings and a controlled model.
+See [delivery handoff](docs/DELIVERY_HANDOFF.md) for evidence and remaining work.
 
 ## Running the supplied application
 
